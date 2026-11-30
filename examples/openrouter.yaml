@@ -26,9 +26,9 @@ engines:
   tts:
     provider: openai-compatible
     baseUrl: https://openrouter.ai/api/v1
-    model: openai/gpt-4o-mini-tts-2025-12-15
+    model: x-ai/grok-voice-tts-1.0
     apiKey: "${OPENROUTER_API_KEY}"
-    voice: alloy
+    voice: ara
 
   # Multilingual semantic search
   embed:
