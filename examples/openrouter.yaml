@@ -1,0 +1,49 @@
+
+profile: custom
+
+engines:
+  llm:
+    fast:
+      provider: openai-compatible
+      baseUrl: https://openrouter.ai/api/v1
+      model: YOUR_FAST_MODEL_ID
+      apiKey: "${OPENROUTER_API_KEY}"
+
+    smart:
+      provider: openai-compatible
+      baseUrl: https://openrouter.ai/api/v1
+      model: YOUR_SMART_MODEL_ID
+      apiKey: "${OPENROUTER_API_KEY}"
+
+  stt:
+    provider: none
+
+  tts:
+    provider: none
+
+  embed:
+    provider: none
+
+agent:
+  name: StandardTouch Meeting Assistant
+  language: en
+  proactive: false
+  summaryIntervalSec: 45
+
+consent:
+  announceOnJoin: true
+  externalGuests: allow
+  retentionDays: 90
+
+storage:
+  driver: sqlite
+  path: /data/openmeetings.db
+
+server:
+  host: 0.0.0.0
+  port: 4319
+
+bot:
+  headless: true
+  spawn: false
+  displayName: StandardTouch AI Assistant
