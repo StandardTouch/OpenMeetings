@@ -11,7 +11,8 @@ x-keys: &keys
   OM_WEBHOOK_URL: ${OM_WEBHOOK_URL:-}
 
 services:
-  # Main application: API, dashboard and meeting intelligence
+
+  # Main application: Dashboard, API and AI processing
   server:
     image: ${OM_SERVER_IMAGE:-ghcr.io/lcaresia/open-meetings-server:latest}
     build:
@@ -23,8 +24,8 @@ services:
     environment:
       <<: *keys
 
-      # Application configuration
-      OM_CONFIG: ${OM_CONFIG:-/app/openmeetings.config.yaml}
+      # Configuration
+      OM_CONFIG: /app/examples/openrouter.yaml
       OM_HOST: 0.0.0.0
       OM_PORT: 4319
       OM_LOG_LEVEL: info
@@ -33,16 +34,15 @@ services:
       OM_AUTH_TOKEN: ${OM_AUTH_TOKEN}
       OM_BOT_TOKEN: ${OM_BOT_TOKEN}
 
-      # Bot runs in a separate container
+      # Separate bot container
       OM_BOT_SPAWN: "false"
       OM_BOT_HEADLESS: "true"
 
-      # Persistent database
+      # Database
       OM_DB_PATH: /data/openmeetings.db
 
     volumes:
       - om-data:/data
-      - ./openmeetings.config.yaml:/app/openmeetings.config.yaml:ro
 
     expose:
       - "4319"
@@ -65,7 +65,7 @@ services:
       OM_SERVER_WS: ws://server:4319/bot
       OM_BOT_TOKEN: ${OM_BOT_TOKEN}
 
-    # Optional: dedicated Google account browser session
+    # Optional Google account session
     # volumes:
     #   - ./storageState.json:/app/storageState.json:ro
 
