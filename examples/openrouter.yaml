@@ -37,6 +37,15 @@ engines:
     model: qwen/qwen3-embedding-8b
     apiKey: "${OPENROUTER_API_KEY}"
 
+# Google Meet bot configuration
+bot:
+  displayName: StandardTouch Meeting Assistant
+  storageState: /app/auth/storageState.json
+  headless: true
+  captureAudio: false
+  admissionTimeoutSec: 300
+  spawn: false
+
 agent:
   name: StandardTouch Meeting Assistant
   language: en
