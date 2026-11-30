@@ -24,21 +24,17 @@ services:
     environment:
       <<: *keys
 
-      # Configuration
       OM_CONFIG: /app/examples/openrouter.yaml
       OM_HOST: 0.0.0.0
       OM_PORT: 4319
       OM_LOG_LEVEL: info
 
-      # Authentication
       OM_AUTH_TOKEN: ${OM_AUTH_TOKEN}
       OM_BOT_TOKEN: ${OM_BOT_TOKEN}
 
-      # Separate bot container
       OM_BOT_SPAWN: "false"
       OM_BOT_HEADLESS: "true"
 
-      # Database
       OM_DB_PATH: /data/openmeetings.db
 
     volumes:
@@ -65,9 +61,8 @@ services:
       OM_SERVER_WS: ws://server:4319/bot
       OM_BOT_TOKEN: ${OM_BOT_TOKEN}
 
-    # Optional Google account session
-    # volumes:
-    #   - ./storageState.json:/app/storageState.json:ro
+    volumes:
+      - /opt/openmeetings/auth/storageState.json:/app/auth/storageState.json:ro
 
 volumes:
   om-data:
