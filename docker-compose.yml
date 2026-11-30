@@ -1,11 +1,5 @@
-# Open Meetings
-#
-#   docker compose up                    server + bot, models through APIs (keys in .env)
-#   docker compose --profile local up    + Ollama and Speaches: nothing leaves the machine,
-#                                          no API key needed (first start downloads ~15 GB)
-#
-# With an NVIDIA GPU add: -f docker-compose.yml -f docker/compose.gpu.yml
-# The panel is at http://localhost:4319 (published on localhost only; see docs/deploy-vps.md).
+
+# Open Meetings - StandardTouch Dokploy Deployment
 
 name: open-meetings
 
@@ -13,77 +7,67 @@ x-keys: &keys
   GROQ_API_KEY: ${GROQ_API_KEY:-}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
   OM_WEBHOOK_URL: ${OM_WEBHOOK_URL:-}
 
 services:
+  # Main application: API, dashboard and meeting intelligence
   server:
     image: ${OM_SERVER_IMAGE:-ghcr.io/lcaresia/open-meetings-server:latest}
-    build: { context: ., dockerfile: docker/server.Dockerfile }
+    build:
+      context: .
+      dockerfile: docker/server.Dockerfile
+
     restart: unless-stopped
-    ports: ["127.0.0.1:${OM_PORT:-4319}:4319"]
+
     environment:
       <<: *keys
-      OM_CONFIG: ${OM_CONFIG:-}
-      OM_AUTH_TOKEN: ${OM_AUTH_TOKEN:-}
+
+      # Application configuration
+      OM_CONFIG: ${OM_CONFIG:-/app/openmeetings.config.yaml}
+      OM_HOST: 0.0.0.0
+      OM_PORT: 4319
+      OM_LOG_LEVEL: info
+
+      # Authentication
+      OM_AUTH_TOKEN: ${OM_AUTH_TOKEN}
+      OM_BOT_TOKEN: ${OM_BOT_TOKEN}
+
+      # Bot runs in a separate container
       OM_BOT_SPAWN: "false"
-      OM_BOT_TOKEN: ${OM_BOT_TOKEN:-change-this-bot-token}
-      OLLAMA_URL: http://ollama:11434/v1
-      STT_URL: http://speaches:8000/v1
+      OM_BOT_HEADLESS: "true"
+
+      # Persistent database
+      OM_DB_PATH: /data/openmeetings.db
+
     volumes:
       - om-data:/data
-      # Your own config instead of the bundled profiles:
-      # - ./openmeetings.config.yaml:/app/openmeetings.config.yaml:ro
+      - ./openmeetings.config.yaml:/app/openmeetings.config.yaml:ro
 
+    expose:
+      - "4319"
+
+  # Google Meet browser automation
   bot:
     image: ${OM_BOT_IMAGE:-ghcr.io/lcaresia/open-meetings-bot:latest}
-    build: { context: ., dockerfile: docker/bot.Dockerfile }
+    build:
+      context: .
+      dockerfile: docker/bot.Dockerfile
+
     restart: unless-stopped
-    depends_on: [server]
+
+    depends_on:
+      - server
+
     shm_size: 1gb
+
     environment:
       OM_SERVER_WS: ws://server:4319/bot
-      OM_BOT_TOKEN: ${OM_BOT_TOKEN:-change-this-bot-token}
-    # A dedicated Google account (Playwright storageState) avoids guest-join refusals:
-    # volumes: ["./storageState.json:/app/storageState.json:ro"]
+      OM_BOT_TOKEN: ${OM_BOT_TOKEN}
 
-  ollama:
-    profiles: [local]
-    image: ollama/ollama:latest
-    restart: unless-stopped
-    volumes: [ollama:/root/.ollama]
-
-  # Downloads the local models once; later starts find them in the volume.
-  ollama-pull:
-    profiles: [local]
-    image: ollama/ollama:latest
-    depends_on: [ollama]
-    environment: { OLLAMA_HOST: "ollama:11434" }
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - >-
-        until ollama list >/dev/null 2>&1; do sleep 2; done;
-        ollama pull qwen2.5:7b && ollama pull qwen2.5:14b && ollama pull nomic-embed-text
-    restart: "no"
-
-  speaches:
-    profiles: [local]
-    image: ghcr.io/speaches-ai/speaches:latest-cpu
-    restart: unless-stopped
-    volumes: [speaches:/home/ubuntu/.cache/huggingface/hub]
-
-  # Speaches does not download a model on first use; this asks for it once.
-  speaches-pull:
-    profiles: [local]
-    image: curlimages/curl:latest
-    depends_on: [speaches]
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - >-
-        until curl -sf http://speaches:8000/health >/dev/null; do sleep 2; done;
-        curl -sf -X POST http://speaches:8000/v1/models/Systran/faster-whisper-small && echo downloaded
-    restart: "no"
+    # Optional: dedicated Google account browser session
+    # volumes:
+    #   - ./storageState.json:/app/storageState.json:ro
 
 volumes:
   om-data:
-  ollama:
-  speaches:
