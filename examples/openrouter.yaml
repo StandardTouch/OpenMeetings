@@ -6,13 +6,13 @@ engines:
     fast:
       provider: openai-compatible
       baseUrl: https://openrouter.ai/api/v1
-      model: YOUR_FAST_MODEL_ID
+      model: qwen/qwen3-30b-a3b-instruct-2507
       apiKey: "${OPENROUTER_API_KEY}"
 
     smart:
       provider: openai-compatible
       baseUrl: https://openrouter.ai/api/v1
-      model: YOUR_SMART_MODEL_ID
+      model: qwen/qwen3.6-35b-a3b
       apiKey: "${OPENROUTER_API_KEY}"
 
   stt:
@@ -38,12 +38,3 @@ consent:
 storage:
   driver: sqlite
   path: /data/openmeetings.db
-
-server:
-  host: 0.0.0.0
-  port: 4319
-
-bot:
-  headless: true
-  spawn: false
-  displayName: StandardTouch AI Assistant
