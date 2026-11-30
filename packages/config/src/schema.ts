@@ -102,6 +102,7 @@ export const configSchema = z.object({
       language: z.string().default("pt-BR"),
       proactive: z.boolean().default(false),
       summaryIntervalSec: z.coerce.number().int().min(5).default(45),
+      /** Reserved. Replies are written to chat; they are not spoken into the meeting. */
       voiceReplies: z.boolean().default(false),
       maxToolSteps: z.coerce.number().int().min(1).max(50).default(8),
     })

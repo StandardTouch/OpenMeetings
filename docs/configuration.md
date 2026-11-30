@@ -16,13 +16,13 @@ place for all engines and the webhook (see `network.localOnly`).
 
 ### `engines`
 
-| Key         | Providers                        | Notes                                                                                                 |
-| ----------- | -------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `llm.fast`  | `openai-compatible`, `anthropic` | Runs continuously: notes, intent detection. Small and cheap                                           |
-| `llm.smart` | `openai-compatible`, `anthropic` | Commands, artifacts, minutes summary                                                                  |
-| `stt`       | `none`, `openai-compatible`      | `/v1/audio/transcriptions`: whisper.cpp server, Speaches, Groq, OpenAI. Not needed with Meet captions |
-| `tts`       | `none`, `openai-compatible`      | `/v1/audio/speech` (Kokoro, Piper, OpenAI). Reserved for voice replies                                |
-| `embed`     | `none`, `openai-compatible`      | `/v1/embeddings` (Ollama `nomic-embed-text`, OpenAI). Enables semantic search                         |
+| Key         | Providers                        | Notes                                                                                                                                           |
+| ----------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `llm.fast`  | `openai-compatible`, `anthropic` | Runs continuously: notes, intent detection. Small and cheap                                                                                     |
+| `llm.smart` | `openai-compatible`, `anthropic` | Commands, artifacts, minutes summary                                                                                                            |
+| `stt`       | `none`, `openai-compatible`      | `/v1/audio/transcriptions`. Leave `language` unset to auto-detect. OpenRouter is called with JSON `input_audio`; other hosts stay on multipart. |
+| `tts`       | `none`, `openai-compatible`      | `/v1/audio/speech`. `om doctor` calls it. Replies are not spoken into the meeting.                                                              |
+| `embed`     | `none`, `openai-compatible`      | `/v1/embeddings` (Ollama `nomic-embed-text`, OpenAI). Enables semantic search                                                                   |
 
 `openai-compatible` covers Ollama, llama.cpp, vLLM, LM Studio, Groq, OpenRouter, DeepSeek,
 Together, OpenAI and Gemini (`https://generativelanguage.googleapis.com/v1beta/openai`).
@@ -50,14 +50,15 @@ address cost nothing; a remote model without a price shows as unknown, never as 
 
 ### `agent`
 
-| Key                  | Default                                |                                              |
-| -------------------- | -------------------------------------- | -------------------------------------------- |
-| `name`               | `Open Meetings`                        | How the agent calls itself                   |
-| `wakeWords`          | `open meetings`, `ei open`, `hey open` | Matched fuzzily on every line, at no cost    |
-| `language`           | `pt-BR`                                | Language of notes, answers and minutes       |
-| `proactive`          | `false`                                | Reserved for suggestions without being asked |
-| `summaryIntervalSec` | `45`                                   | How often the fast model updates the notes   |
-| `maxToolSteps`       | `8`                                    | Upper bound on model turns per request       |
+| Key                  | Default                                |                                                     |
+| -------------------- | -------------------------------------- | --------------------------------------------------- |
+| `name`               | `Open Meetings`                        | How the agent calls itself                          |
+| `wakeWords`          | `open meetings`, `ei open`, `hey open` | Matched fuzzily on every line, at no cost           |
+| `language`           | `pt-BR`                                | Language of notes, answers and minutes              |
+| `proactive`          | `false`                                | Reserved for suggestions without being asked        |
+| `summaryIntervalSec` | `45`                                   | How often the fast model updates the notes          |
+| `voiceReplies`       | `false`                                | Reserved. Chat replies are not spoken into the call |
+| `maxToolSteps`       | `8`                                    | Upper bound on model turns per request              |
 
 ### `consent`
 

@@ -30,6 +30,7 @@ export class BotWorker {
   private socket?: WebSocket;
   private readonly sources = new Map<string, CaptureSource>();
   private stopped = false;
+  private droppedAudioAt = 0;
 
   constructor(private readonly options: WorkerOptions) {}
 
@@ -50,7 +51,8 @@ export class BotWorker {
     });
     socket.on("error", (error) => this.options.log?.("socket error", { error: error.message }));
     socket.on("close", () => {
-      // The server is gone: nobody is listening, so leave every meeting.
+      // The server is gone: nobody is listening, so leave every meeting and reconnect.
+      this.options.log?.("server socket closed");
       void this.stopAll();
       if (!this.stopped && reconnectMs > 0) setTimeout(() => this.connect(), reconnectMs);
     });
@@ -69,7 +71,23 @@ export class BotWorker {
   }
 
   private send(message: BotMessage): void {
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+    const socket = this.socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    if (
+      message.type === "event" &&
+      message.event.type === "audio" &&
+      socket.bufferedAmount > 8_000_000
+    ) {
+      const now = Date.now();
+      if (now - this.droppedAudioAt > 10_000) {
+        this.droppedAudioAt = now;
+        this.options.log?.("dropping audio; the server socket is behind", {
+          buffered: socket.bufferedAmount,
+        });
+      }
+      return;
+    }
+    socket.send(JSON.stringify(message));
   }
 
   private async stopAll(): Promise<void> {
@@ -81,6 +99,12 @@ export class BotWorker {
   private onCommand(command: BotCommand): void {
     const { sessionId } = command;
     if (command.type === "join") {
+      const existing = this.sources.get(sessionId);
+      if (existing) {
+        this.options.log?.("replacing the browser already open for this session", { sessionId });
+        this.sources.delete(sessionId);
+        void existing.stop();
+      }
       void this.run(sessionId, command.meeting, command.options);
     } else if (command.type === "chat") {
       const source = this.sources.get(sessionId);

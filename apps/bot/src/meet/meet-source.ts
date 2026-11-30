@@ -6,8 +6,15 @@ import {
   type CaptureSource,
   type MeetingRef,
   type Participant,
+  pcm16leFromBytes,
 } from "@open-meetings/core";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import {
+  type AdmissionProbe,
+  type AdmissionStatus,
+  admissionProbeScript,
+  judgeAdmission,
+} from "./admission";
 import {
   AUDIO_SCRIPT,
   OBSERVER_SCRIPT,
@@ -89,6 +96,14 @@ async function pageHas(page: Page, phrases: readonly string[]): Promise<boolean>
   return phrases.some((phrase) => body.includes(phrase.toLowerCase()));
 }
 
+const JOIN_FAILURES = new Set<AdmissionStatus>(["denied", "no-response", "not-found", "blocked"]);
+
+function isJoinFailure(
+  status: AdmissionStatus,
+): status is "denied" | "no-response" | "not-found" | "blocked" {
+  return JOIN_FAILURES.has(status);
+}
+
 const defaultLaunch = (options: BotJoinOptions) =>
   chromium.launch({
     headless: options.headless,
@@ -97,6 +112,8 @@ const defaultLaunch = (options: BotJoinOptions) =>
       "--use-fake-ui-for-media-stream",
       "--use-fake-device-for-media-stream",
       "--autoplay-policy=no-user-gesture-required",
+      // Keeps the audio service in-process so a PulseAudio null sink is actually used.
+      "--disable-features=AudioServiceOutOfProcess",
     ],
   });
 
@@ -121,6 +138,7 @@ export function createMeetSource(
   let startedAt = 0;
   let stopped = false;
   let chatChain: Promise<void> = Promise.resolve();
+  let audioChunks = 0;
   const sentByUs: string[] = [];
   const clock = () => (startedAt ? Date.now() - startedAt : 0);
 
@@ -148,12 +166,27 @@ export function createMeetSource(
         type: "chat",
         message: { id: message.id, sender: message.sender, text: message.text, atMs: clock() },
       });
+    } else if (message.kind === "audio-status") {
+      log("audio capture", {
+        event: message.event,
+        ...(message.sampleRate ? { sampleRate: message.sampleRate } : {}),
+        ...(message.state ? { state: message.state } : {}),
+        ...(message.tracks !== undefined ? { tracks: message.tracks } : {}),
+        ...(message.message ? { message: message.message } : {}),
+      });
     } else {
-      const bytes = Buffer.from(message.pcmBase64, "base64");
-      const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
+      const pcm = pcm16leFromBytes(Buffer.from(message.pcmBase64, "base64"));
+      audioChunks += 1;
+      if (audioChunks === 1 || audioChunks % 30 === 0) {
+        log("audio chunk", {
+          chunks: audioChunks,
+          sampleRate: message.sampleRate,
+          samples: pcm.length,
+        });
+      }
       queue.push({
         type: "audio",
-        chunk: { pcm, sampleRate: message.sampleRate, startMs: clock() - 1000 },
+        chunk: { pcm, sampleRate: message.sampleRate, startMs: Math.max(0, clock() - 1000) },
       });
     }
   }
@@ -176,40 +209,74 @@ export function createMeetSource(
 
   async function waitForAdmission(target: Page): Promise<void> {
     const deadline = Date.now() + options.admissionTimeoutSec * 1000;
-    const { states } = SELECTORS;
+    const probe = `(${admissionProbeScript()})()`;
+    let stable = 0;
+    let last = "";
+    // Two agreeing polls, so a tile that flashes during the lobby transition is not admission.
+    const stablePolls = 2;
     while (Date.now() < deadline) {
-      if (await pageHas(target, states.denied))
-        throw new MeetJoinError("denied", "the host denied the request to join");
-      if (await pageHas(target, states.noResponse))
-        throw new MeetJoinError("no-response", "no one admitted the bot");
-      if (await pageHas(target, states.notFound))
-        throw new MeetJoinError("not-found", "the meeting does not exist");
-      if (await pageHas(target, states.blocked)) {
-        throw new MeetJoinError(
-          "blocked",
-          'Meet refused this browser ("You can\'t join this video call")',
-        );
+      const joinButtonVisible = await anyVisible(target, SELECTORS.preJoin.joinButton);
+      const raw = (await target.evaluate(probe).catch(() => undefined)) as
+        | Omit<AdmissionProbe, "joinButtonVisible">
+        | undefined;
+      const verdict = judgeAdmission({
+        waiting: false,
+        connecting: false,
+        denied: false,
+        noResponse: false,
+        notFound: false,
+        blocked: false,
+        selfPresent: false,
+        otherParticipantCount: 0,
+        inCallControl: false,
+        ...raw,
+        joinButtonVisible,
+      });
+      const signature = `${verdict.status}:${verdict.reason}`;
+      if (signature !== last) {
+        log("admission", {
+          status: verdict.status,
+          reason: verdict.reason,
+          self: Boolean(raw?.selfPresent),
+          others: raw?.otherParticipantCount ?? 0,
+          inCallControl: Boolean(raw?.inCallControl),
+          joinButtonVisible,
+        });
+        last = signature;
       }
-      const waiting = await pageHas(target, states.waiting);
-      const inside = await target
-        .evaluate(`${JSON.stringify(SELECTORS.admitted)}.some((s) => document.querySelector(s))`)
-        .catch(() => false);
-      if (inside && !waiting) return;
+      if (isJoinFailure(verdict.status)) throw new MeetJoinError(verdict.status, verdict.reason);
+      if (verdict.status === "admitted") {
+        stable += 1;
+        if (stable >= stablePolls) return;
+      } else {
+        stable = 0;
+      }
       await target.waitForTimeout(500);
     }
-    throw new MeetJoinError("timeout", `not admitted within ${options.admissionTimeoutSec} s`);
+    throw new MeetJoinError(
+      "timeout",
+      `not admitted within ${options.admissionTimeoutSec}s (${last || "no signal"})`,
+    );
   }
 
   async function enableCaptions(target: Page): Promise<void> {
-    for (let attempt = 0; attempt < 10; attempt++) {
-      if (await anyVisible(target, SELECTORS.captions.isOn)) return;
-      if (await pageHas(target, SELECTORS.states.ended)) return;
-      if (!(await clickFirst(target, SELECTORS.captions.turnOn))) {
-        await target.keyboard.press(SELECTORS.captions.shortcut).catch(() => undefined);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if (await anyVisible(target, SELECTORS.captions.isOn)) {
+        log("captions on");
+        return;
       }
-      await target.waitForTimeout(1500);
+      if (await pageHas(target, SELECTORS.states.ended)) return;
+      const clicked = await clickFirst(target, SELECTORS.captions.turnOn);
+      if (!clicked) {
+        await target.keyboard.press(SELECTORS.captions.shortcut).catch(() => undefined);
+        if (await clickFirst(target, SELECTORS.captions.more, 1000)) {
+          await clickFirst(target, SELECTORS.captions.menuItem, 1500);
+          await target.keyboard.press("Escape").catch(() => undefined);
+        }
+      }
+      await target.waitForTimeout(1000);
     }
-    log("captions could not be turned on; transcript will be empty unless STT is configured");
+    log("captions could not be turned on; audio transcription continues if it is configured");
   }
 
   async function openChat(target: Page): Promise<void> {
@@ -271,13 +338,22 @@ export function createMeetSource(
       await context.exposeBinding("__omEmit", (_source, message: PageMessage) =>
         onPageMessage(message),
       );
-      if (options.captureAudio) await context.addInitScript(AUDIO_SCRIPT);
+      if (options.captureAudio) {
+        await context.addInitScript(AUDIO_SCRIPT).catch((error: unknown) => {
+          log("audio hook failed to install", { error: String(error) });
+        });
+      }
       page = await context.newPage();
       deps.onPage?.(page);
 
-      log("opening meeting", { meeting: meeting.id });
+      log("opening meeting", { meeting: meeting.id, captureAudio: options.captureAudio });
       await page.goto(withUiLanguage(meeting.url), { waitUntil: "domcontentloaded" });
+      if (options.captureAudio) {
+        const installed = await page.evaluate("window.__omAudio === true").catch(() => false);
+        log("audio hook", { installed: Boolean(installed) });
+      }
       await preJoin(page);
+      log("join requested");
       log("waiting for admission");
       await waitForAdmission(page);
       startedAt = Date.now();
@@ -299,12 +375,27 @@ export function createMeetSource(
     sendChat(text: string): Promise<void> {
       const run = chatChain.then(async () => {
         if (!page || stopped) throw new Error("the bot is not in the meeting");
-        await openChat(page);
-        const input = page.locator(SELECTORS.chat.input.join(", ")).first();
-        await input.fill(text, { timeout: 5000 });
-        sentByUs.push(text.replace(/\s+/g, " ").trim());
-        await input.press("Enter");
+        const target = page;
+        const input = target.locator(SELECTORS.chat.input.join(", ")).first();
+        const write = async () => {
+          await openChat(target);
+          await input.fill(text, { timeout: 4000 });
+          sentByUs.push(text.replace(/\s+/g, " ").trim());
+          await input.press("Enter");
+        };
+        try {
+          await write();
+        } catch (error) {
+          log("chat write failed; opening the panel again", { error: (error as Error).message });
+          try {
+            await clickFirst(target, SELECTORS.chat.open, 2000);
+            await write();
+          } catch {
+            throw new Error("chat box was not available");
+          }
+        }
       });
+      // A chat failure must not reject the chain that the next message waits on.
       chatChain = run.catch(() => undefined);
       return run;
     },

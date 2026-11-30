@@ -114,8 +114,16 @@ function reduceCustom(
         status: String(value.status),
         costUsd: Number(value.costUsd ?? 0),
       };
-    case "om.transcript":
-      return { ...view, segments: upsertSegment(view.segments, value as unknown as Segment) };
+    case "om.transcript": {
+      const segment = value as unknown as Segment;
+      if (!segment.text.trim()) {
+        return {
+          ...view,
+          segments: view.segments.filter((existing) => existing.id !== segment.id),
+        };
+      }
+      return { ...view, segments: upsertSegment(view.segments, segment) };
+    }
     case "om.status":
       return { ...view, status: String(value.status) };
     case "om.cost":

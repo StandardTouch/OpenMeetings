@@ -248,9 +248,14 @@ export class MeetingManager {
     let source = options.source ?? this.deps.botSource?.(meeting);
     if (!source) throw new Error("no capture source available for this meeting");
     source = withStt(source, engines.stt, {
-      language: config.agent.language,
+      // The assistant's language is for notes and replies. Forcing it on Whisper stops
+      // the model from recognising Arabic or Urdu. An explicit engines.stt.language still wins.
+      ...(config.engines.stt.provider === "openai-compatible" && config.engines.stt.language
+        ? { language: config.engines.stt.language }
+        : {}),
       onError: (error) =>
         logger.warn({ meeting: id, error: error.message }, "transcription failed"),
+      onWindow: (info) => logger.info({ meeting: id, ...info }, "transcribed audio"),
     });
 
     const previous = seriesKey ? store.lastInSeries(seriesKey, id) : undefined;

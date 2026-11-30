@@ -9,6 +9,7 @@ import { t } from "./i18n";
 import type { LlmEngine } from "./llm";
 import { MeetingPipeline, type PipelineEvent, type PipelineOptions } from "./pipeline";
 import type { MeetingState } from "./state";
+import { TranscriptDeduper } from "./transcript-dedupe";
 import type {
   CaptureEvent,
   CaptureSource,
@@ -94,6 +95,7 @@ export class MeetingSession {
   private armed?: { speaker: string; untilMs: number };
   private readonly people = new Map<string, Participant>();
   private readonly approvals = new Map<string, (approved: boolean) => void>();
+  private readonly deduper: TranscriptDeduper;
   private signalLeft: () => void = () => undefined;
   private readonly left = new Promise<undefined>((resolve) => {
     this.signalLeft = () => resolve(undefined);
@@ -109,6 +111,13 @@ export class MeetingSession {
   ) {
     this.pipeline = new MeetingPipeline(meeting, llm, options);
     this.pipeline.on((event) => this.emit(event));
+    // The Meet bot is the source that can emit captions and Whisper lines for the same
+    // sentence. Other sources (a file, the extension) already pick one, and holding their
+    // captions would delay commands.
+    this.deduper = new TranscriptDeduper((segment, kind) => this.takeTranscript(segment, kind), {
+      enabled: source.id.startsWith("meet-bot+stt"),
+      holdMs: 12_000,
+    });
   }
 
   on(listener: (event: SessionEvent) => void): () => void {
@@ -177,6 +186,7 @@ export class MeetingSession {
     } finally {
       for (const id of [...this.approvals.keys()]) this.resolveApproval(id, false, "meeting ended");
       await this.commands;
+      this.deduper.flush();
       this.pipeline.flush();
       await this.pipeline.idle();
       // Still connected: the last chance to post the minutes in the call chat.
@@ -241,6 +251,16 @@ export class MeetingSession {
     }
   }
 
+  /** A caption or audio line that survived deduplication, or a UI-only removal. */
+  private takeTranscript(segment: TranscriptSegment, kind: "keep" | "drop"): void {
+    if (kind === "drop") {
+      this.emit({ type: "transcript", segment: { ...segment, text: "", partial: true } });
+      return;
+    }
+    this.pipeline.handle({ type: "transcript", segment });
+    if (!segment.partial && this.status === "listening") this.onSpeech(segment);
+  }
+
   private async announce(): Promise<void> {
     this.announced = true;
     await this.say(this.options.joinMessage);
@@ -253,8 +273,7 @@ export class MeetingSession {
     } else if (event.type === "transcript") {
       // While paused nothing is stored, shown or sent to a model.
       if (this.status !== "listening") return;
-      this.pipeline.handle(event);
-      if (!event.segment.partial) this.onSpeech(event.segment);
+      this.deduper.accept(event.segment);
     } else if (event.type === "chat") {
       if (event.message.sender === this.options.displayName) return;
       this.pipeline.handle(event);

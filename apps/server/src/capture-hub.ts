@@ -6,6 +6,7 @@ import {
   type CaptureEvent,
   type CaptureSource,
   type Logger,
+  pcm16leFromBytes,
 } from "@open-meetings/core";
 import { type WebSocket, WebSocketServer } from "ws";
 import { authorized } from "./http";
@@ -53,7 +54,7 @@ export function extensionSource(
       if (clock() - lastCaption < CAPTIONS_WIN_MS) return;
       const bytes = data as Buffer;
       const copy = Buffer.from(bytes.subarray(0, bytes.length - (bytes.length % 2)));
-      const pcm = new Int16Array(copy.buffer, copy.byteOffset, copy.length / 2);
+      const pcm = pcm16leFromBytes(copy);
       queue.push({
         type: "audio",
         chunk: { pcm, sampleRate: 16000, startMs: clock() - pcm.length / 16 },

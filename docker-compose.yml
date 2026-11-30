@@ -1,4 +1,3 @@
-
 # Open Meetings - StandardTouch Dokploy Deployment
 
 name: open-meetings
@@ -11,7 +10,6 @@ x-keys: &keys
   OM_WEBHOOK_URL: ${OM_WEBHOOK_URL:-}
 
 services:
-
   # Main application: Dashboard, API and AI processing
   server:
     image: ${OM_SERVER_IMAGE:-ghcr.io/lcaresia/open-meetings-server:latest}
@@ -65,7 +63,8 @@ services:
       OM_SERVER_WS: ws://server:4319/bot
       OM_BOT_TOKEN: ${OM_BOT_TOKEN}
 
-    # Dedicated Google account session
+    # The bot image starts a PulseAudio null sink so headless Chromium decodes remote audio.
+    # The storageState file is a secret. It lives only on the VPS. Do not commit or replace it.
     volumes:
       - /opt/openmeetings/auth/storageState.json:/app/auth/storageState.json:ro
 

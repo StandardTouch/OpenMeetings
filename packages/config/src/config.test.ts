@@ -67,18 +67,20 @@ outputs:
 describe("examples", () => {
   const files = readdirSync(examplesDir).filter((name) => name.endsWith(".yaml"));
 
-  it("ships the four documented profiles", () => {
+  it("ships the documented profiles", () => {
     expect(files.sort()).toEqual([
       "cloud-best.yaml",
       "cloud-cheap.yaml",
       "hybrid.yaml",
       "local.yaml",
+      "openrouter.yaml",
     ]);
   });
 
   it.each(files)("%s is valid", (file) => {
     const { config } = parseConfig(readFileSync(join(examplesDir, file), "utf8"), ENV);
-    expect(config.profile).toBe(file.replace(".yaml", ""));
+    const profile = file === "openrouter.yaml" ? "custom" : file.replace(".yaml", "");
+    expect(config.profile).toBe(profile);
   });
 
   // The container images set OM_DB_PATH; profiles without a `storage` section must still load.

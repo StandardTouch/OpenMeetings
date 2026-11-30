@@ -58,8 +58,11 @@ export interface LlmEngine {
 export type SttOptions = {
   language?: string;
   speaker?: string;
+  /** Previous transcript. Omitted for automatic multilingual detection: it can lock the language. */
   prompt?: string;
   signal?: AbortSignal;
+  /** Provider usage, when the response includes it. Never contains audio or transcript text. */
+  onUsage?: (usage: { seconds?: number; costUsd?: number }) => void;
 };
 
 export interface SttEngine {

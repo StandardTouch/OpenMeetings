@@ -1,4 +1,3 @@
-
 /**
  * Every Google Meet selector lives here. Meet changes its DOM often; when the bot breaks, this
  * is the file to fix. Each entry is an ordered list: the first match wins, the rest are
@@ -11,6 +10,8 @@
  * - `pw`: Playwright selectors (support `:has-text()`), used from Node to click and type.
  * - `css`: plain CSS, used inside the page by the injected observer.
  */
+import { WAITING_PHRASES } from "./admission";
+
 export const SELECTORS = {
   preJoin: {
     /** pw */
@@ -31,15 +32,9 @@ export const SELECTORS = {
     ],
 
     /** pw: present while the device is on; clicking turns it off. */
-    micOff: [
-      '[aria-label="Turn off microphone"]',
-      '[aria-label^="Turn off microphone"]',
-    ],
+    micOff: ['[aria-label="Turn off microphone"]', '[aria-label^="Turn off microphone"]'],
 
-    camOff: [
-      '[aria-label="Turn off camera"]',
-      '[aria-label^="Turn off camera"]',
-    ],
+    camOff: ['[aria-label="Turn off camera"]', '[aria-label^="Turn off camera"]'],
 
     /** pw: dialogs that can cover the join button. */
     dismiss: [
@@ -52,26 +47,11 @@ export const SELECTORS = {
 
   /** Phrases looked up in the page text (case-insensitive). */
   states: {
-    waiting: [
-      "Asking to be let in",
-      "You'll join the call when someone lets you in",
-      "Waiting for the host to join",
-      "Please wait until a meeting host brings you into the call",
-      "Waiting for someone to let you in",
-      "Someone will let you in soon",
-      "Request sent",
-      "Connecting...",
-    ],
+    waiting: WAITING_PHRASES,
 
-    denied: [
-      "denied your request",
-      "You were denied",
-      "not allowed to join",
-    ],
+    denied: ["denied your request", "You were denied", "not allowed to join"],
 
-    noResponse: [
-      "No one responded to your request to join",
-    ],
+    noResponse: ["No one responded to your request to join"],
 
     notFound: [
       "Check your meeting code",
@@ -79,9 +59,7 @@ export const SELECTORS = {
       "Your meeting code has expired",
     ],
 
-    blocked: [
-      "You can't join this video call",
-    ],
+    blocked: ["You can't join this video call"],
 
     ended: [
       "You've been removed from the meeting",
@@ -92,51 +70,63 @@ export const SELECTORS = {
   },
 
   /**
-   * css: proof of being inside the call.
-   *
-   * IMPORTANT:
-   * Do not treat the presence of a generic participant tile as sufficient proof
-   * of admission. The bot must be inside the actual meeting, not the waiting room.
+   * css: the local participant's tile. This is not, by itself, proof of admission.
+   * `judgeAdmission` also requires a visible in-call control and the absence of the
+   * join button and the waiting room. Another person's `[data-participant-id]` never counts.
    */
-  admitted: [
-    "[data-self-name]",
-    "[data-participant-id]",
-  ],
+  admitted: ["[data-self-name]"],
 
   captions: {
     /** pw */
     turnOn: [
       'button[aria-label="Turn on captions"]',
+      'button[aria-label*="Turn on captions"]',
       'button[aria-label="Captions and translation"][aria-pressed="false"]',
+      'button[aria-label*="caption" i]',
     ],
 
     /** pw */
     isOn: [
       'button[aria-label="Turn off captions"]',
+      'button[aria-label*="Turn off captions"]',
       'button[aria-label="Captions and translation"][aria-pressed="true"]',
+    ],
+
+    /** pw: captions moved behind the overflow menu in newer Meet builds. */
+    more: ['button[aria-label="More options"]', 'button[aria-label*="More options"]'],
+
+    /** pw: items inside that menu. */
+    menuItem: [
+      '[role="menuitem"]:has-text("Turn on captions")',
+      '[role="menuitem"]:has-text("Captions")',
+      '[role="menuitemcheckbox"]:has-text("Captions")',
     ],
 
     /** Keyboard shortcut that toggles captions. */
     shortcut: "c",
 
     /** css */
-    region: [
-      'div[role="region"][aria-label*="aption"]',
-      'div[role="region"][tabindex="0"]',
-    ],
+    region: ['div[role="region"][aria-label*="aption"]', 'div[role="region"][tabindex="0"]'],
   },
 
   chat: {
     /** pw */
     open: [
       'button[data-panel-id="2"]',
+      'button[aria-label="Chat with everyone"]',
       'button[aria-label^="Chat with everyone"]',
+      'button[aria-label="Chat"]',
+      'button[aria-label*="Open chat"]',
     ],
 
-    /** pw */
+    /** pw. Meet has used a textarea and, later, a contenteditable textbox. */
     input: [
       'textarea[aria-label="Send a message"]',
-      'textarea[aria-label*="message"]',
+      'textarea[aria-label="Send a message to everyone"]',
+      'textarea[aria-label*="Send a message"]',
+      'div[role="textbox"][contenteditable="true"][aria-label*="message" i]',
+      'div[contenteditable="true"][aria-label*="Send a message"]',
+      'div[role="textbox"][aria-label*="message" i]',
     ],
 
     /** css */
@@ -166,10 +156,7 @@ export const SELECTORS = {
   },
 
   /** pw */
-  leave: [
-    'button[aria-label="Leave call"]',
-    'button[aria-label*="Leave"]',
-  ],
+  leave: ['button[aria-label="Leave call"]', 'button[aria-label*="Leave"]'],
 } as const;
 
 export type MeetSelectors = typeof SELECTORS;

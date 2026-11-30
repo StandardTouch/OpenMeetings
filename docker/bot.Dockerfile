@@ -22,11 +22,21 @@ RUN mkdir -p /out && cp -r apps/bot/dist /out/dist \
 
 # The official image ships Chromium and its system libraries for this exact Playwright version.
 FROM mcr.microsoft.com/playwright:v1.65.1-noble
+USER root
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends pulseaudio \
+  && rm -rf /var/lib/apt/lists/* \
+  && mkdir -p /tmp/runtime-pwuser \
+  && chown pwuser:pwuser /tmp/runtime-pwuser
 WORKDIR /app
 COPY --from=build /out/package.json ./
 RUN PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY --from=build /out/dist ./dist
-RUN chown -R pwuser:pwuser /app
+COPY docker/bot-entrypoint.sh /usr/local/bin/om-bot-entrypoint
+RUN chmod +x /usr/local/bin/om-bot-entrypoint && chown -R pwuser:pwuser /app
 USER pwuser
-ENV NODE_ENV=production OM_SERVER_WS=ws://server:4319/bot
+ENV NODE_ENV=production \
+  OM_SERVER_WS=ws://server:4319/bot \
+  XDG_RUNTIME_DIR=/tmp/runtime-pwuser
+ENTRYPOINT ["om-bot-entrypoint"]
 CMD ["node", "/app/dist/main.js"]

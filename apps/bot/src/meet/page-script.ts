@@ -6,12 +6,20 @@
  * `__omEmit` binding. Deduplication and timing happen in Node, where they are unit tested.
  */
 
-/** Messages the page sends to Node. */
+/** Messages the page sends to Node. Status events carry counts, never audio samples. */
 export type PageMessage =
   | { kind: "caption"; key: string; speaker: string; text: string }
   | { kind: "caption-removed"; key: string }
   | { kind: "chat"; id: string; sender: string; text: string }
-  | { kind: "audio"; pcmBase64: string; sampleRate: number };
+  | { kind: "audio"; pcmBase64: string; sampleRate: number }
+  | {
+      kind: "audio-status";
+      event: string;
+      sampleRate?: number;
+      state?: string;
+      tracks?: number;
+      message?: string;
+    };
 
 /** Installs MutationObservers for captions and chat. Argument: PageSelectors. */
 export const OBSERVER_SCRIPT = String.raw`(selectors) => {
@@ -143,51 +151,163 @@ export const PARTICIPANTS_SCRIPT = `(selectors) => {
 /**
  * Captures the audio other participants send, mixed and resampled to 16 kHz mono PCM, in
  * one-second chunks. Installed before Meet loads, because it wraps RTCPeerConnection.
- * Experimental: needs `--autoplay-policy=no-user-gesture-required`.
+ *
+ * The wrapper keeps static methods such as `generateCertificate` (Meet calls them). Each
+ * remote track is also attached to an `<audio>` element: headless Chromium otherwise
+ * refuses to decode it. A near-silent second is not emitted; Whisper hallucinates on it.
+ * Needs `--autoplay-policy=no-user-gesture-required` and a playback device (the Docker
+ * image starts a PulseAudio null sink).
  */
 export const AUDIO_SCRIPT = `(() => {
   const Original = window.RTCPeerConnection;
   if (!Original || window.__omAudio) return;
   window.__omAudio = true;
-  const RATE = 16000;
+  const TARGET = 16000;
+  const status = (fields) => {
+    try {
+      if (window.__omEmit) window.__omEmit(Object.assign({ kind: "audio-status" }, fields));
+    } catch (error) {}
+  };
+  status({ event: "installed" });
+
+  let ctx = null;
   let mix = null;
+  let carry = new Float32Array(0);
+  let tracks = 0;
+
+  const rmsOf = (samples) => {
+    let sum = 0;
+    for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+    return Math.sqrt(sum / (samples.length || 1));
+  };
+  const resample = (input, inputRate) => {
+    if (inputRate === TARGET) return input;
+    const outLen = Math.max(1, Math.round((input.length * TARGET) / inputRate));
+    const out = new Float32Array(outLen);
+    const scale = inputRate / TARGET;
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * scale;
+      const index = Math.floor(pos);
+      const frac = pos - index;
+      const a = input[index] || 0;
+      const next = Math.min(index + 1, input.length - 1);
+      const b = input[next] || 0;
+      out[i] = a + (b - a) * frac;
+    }
+    return out;
+  };
+  const encode = (pcm) => {
+    const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+    let binary = "";
+    const step = 0x2000;
+    for (let i = 0; i < bytes.length; i += step) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + step, bytes.length)));
+    }
+    return btoa(binary);
+  };
+  const emitPcm = (floats) => {
+    if (rmsOf(floats) < 0.008) return;
+    const pcm = new Int16Array(floats.length);
+    for (let i = 0; i < floats.length; i++) {
+      const sample = Math.max(-1, Math.min(1, floats[i] || 0));
+      pcm[i] = sample < 0 ? Math.round(sample * 0x8000) : Math.round(sample * 0x7fff);
+    }
+    if (!window.__omEmit) return;
+    window.__omEmit({ kind: "audio", pcmBase64: encode(pcm), sampleRate: TARGET });
+  };
+  const pump = (input) => {
+    const merged = new Float32Array(carry.length + input.length);
+    merged.set(carry, 0);
+    merged.set(input, carry.length);
+    const frame = Math.max(1, Math.round(ctx.sampleRate));
+    let offset = 0;
+    while (merged.length - offset >= frame) {
+      emitPcm(resample(merged.subarray(offset, offset + frame), ctx.sampleRate));
+      offset += frame;
+    }
+    carry = merged.slice(offset);
+  };
   const ensure = () => {
-    if (mix) return mix;
-    const ctx = new AudioContext({ sampleRate: RATE });
+    if (mix && ctx) {
+      if (ctx.state !== "running") ctx.resume().catch(() => undefined);
+      return mix;
+    }
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    try {
+      ctx = new Ctor({ sampleRate: TARGET });
+    } catch (error) {
+      ctx = new Ctor();
+    }
     const processor = ctx.createScriptProcessor(4096, 1, 1);
+    const compressor = ctx.createDynamicsCompressor();
     mix = ctx.createGain();
-    mix.connect(processor);
-    processor.connect(ctx.destination);
-    let buffer = new Int16Array(RATE);
-    let filled = 0;
+    mix.gain.value = 0.8;
+    mix.connect(compressor);
+    compressor.connect(processor);
+    // A zero gain is optimized away and the processor stops firing. A whisper is enough,
+    // and the container's sink is a null device.
+    const keepAlive = ctx.createGain();
+    keepAlive.gain.value = 0.001;
+    processor.connect(keepAlive);
+    keepAlive.connect(ctx.destination);
     processor.onaudioprocess = (event) => {
-      const input = event.inputBuffer.getChannelData(0);
-      for (let i = 0; i < input.length; i++) {
-        const sample = Math.max(-1, Math.min(1, input[i]));
-        buffer[filled++] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
-        if (filled === buffer.length) {
-          const bytes = new Uint8Array(buffer.buffer);
-          let binary = "";
-          for (let j = 0; j < bytes.length; j += 0x8000) {
-            binary += String.fromCharCode.apply(null, bytes.subarray(j, j + 0x8000));
-          }
-          if (window.__omEmit) window.__omEmit({ kind: "audio", pcmBase64: btoa(binary), sampleRate: RATE });
-          buffer = new Int16Array(RATE);
-          filled = 0;
-        }
+      try {
+        pump(event.inputBuffer.getChannelData(0));
+      } catch (error) {
+        status({ event: "process-error", message: String((error && error.message) || error) });
       }
     };
-    ctx.resume();
+    ctx.onstatechange = () => status({ event: "context", state: ctx.state, sampleRate: ctx.sampleRate });
+    ctx.resume().then(
+      () => status({ event: "context", state: ctx.state, sampleRate: ctx.sampleRate }),
+      (error) => status({ event: "context-error", message: String((error && error.message) || error) }),
+    );
     return mix;
   };
-  window.RTCPeerConnection = function (...args) {
-    const pc = new Original(...args);
-    pc.addEventListener("track", (event) => {
-      if (event.track.kind !== "audio") return;
-      const node = ensure();
-      node.context.createMediaStreamSource(new MediaStream([event.track])).connect(node);
-    });
-    return pc;
+  const attach = (track) => {
+    if (!track || track.kind !== "audio") return;
+    let node;
+    try {
+      node = ensure();
+    } catch (error) {
+      status({ event: "context-error", message: String((error && error.message) || error) });
+      return;
+    }
+    const stream = new MediaStream([track]);
+    let source;
+    try {
+      source = node.context.createMediaStreamSource(stream);
+    } catch (error) {
+      status({ event: "track-error", message: String((error && error.message) || error) });
+      return;
+    }
+    source.connect(node);
+    const el = document.createElement("audio");
+    el.autoplay = true;
+    el.setAttribute("playsinline", "");
+    el.volume = 0.01;
+    el.srcObject = stream;
+    el.play().catch(() => undefined);
+    (document.documentElement || document.body).appendChild(el);
+    tracks += 1;
+    status({ event: "track", tracks: tracks, sampleRate: node.context.sampleRate });
+    const drop = () => {
+      try { source.disconnect(); } catch (error) {}
+      el.pause();
+      el.srcObject = null;
+      el.remove();
+      tracks = Math.max(0, tracks - 1);
+      status({ event: "track-ended", tracks: tracks });
+    };
+    track.addEventListener("ended", drop);
   };
-  window.RTCPeerConnection.prototype = Original.prototype;
+  function Wrapped(config, constraints) {
+    const pc = new Original(config, constraints);
+    pc.addEventListener("track", (event) => attach(event.track));
+    return pc;
+  }
+  Wrapped.prototype = Original.prototype;
+  try { Object.setPrototypeOf(Wrapped, Original); } catch (error) {}
+  window.RTCPeerConnection = Wrapped;
+  if (window.webkitRTCPeerConnection === Original) window.webkitRTCPeerConnection = Wrapped;
 })();`;

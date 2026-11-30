@@ -1,4 +1,3 @@
-
 profile: custom
 
 engines:
@@ -15,14 +14,20 @@ engines:
       model: qwen/qwen3.6-35b-a3b
       apiKey: "${OPENROUTER_API_KEY}"
 
-  # Automatic multilingual transcription
+  # Automatic multilingual transcription.
+  # Language is intentionally omitted: Whisper detects English, Arabic and Urdu per window
+  # and the original wording is kept. Set `language` only to force a single language.
+  # OpenRouter expects JSON at POST /api/v1/audio/transcriptions (`input_audio`), which the
+  # server sends for this host. Do not pass the assistant language here.
   stt:
     provider: openai-compatible
     baseUrl: https://openrouter.ai/api/v1
     model: openai/whisper-large-v3-turbo
     apiKey: "${OPENROUTER_API_KEY}"
 
-  # Speech generation
+  # Speech generation. The engine is real (OpenRouter POST /api/v1/audio/speech, voice `ara`
+  # is a Grok voice) and `om doctor` can call it. voiceReplies does not play audio into the
+  # meeting: replies are written to chat. There is no virtual microphone yet.
   tts:
     provider: openai-compatible
     baseUrl: https://openrouter.ai/api/v1
@@ -48,13 +53,16 @@ bot:
 
 agent:
   name: StandardTouch Meeting Assistant
+  wakeWords: ["open meetings", "standardtouch", "hey standardtouch"]
   language: en
   proactive: false
   summaryIntervalSec: 45
+  # Logged at startup. Replies are chat messages, not spoken audio. See the tts comment above.
   voiceReplies: true
 
 consent:
   announceOnJoin: true
+  joinMessage: "Hi, I'm the StandardTouch Meeting Assistant. This meeting is being transcribed. Type 'om leave' to remove me."
   externalGuests: allow
   retentionDays: 90
 

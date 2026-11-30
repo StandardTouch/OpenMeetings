@@ -229,6 +229,106 @@ describe("STT", () => {
     expect((form.get("file") as File).size).toBe(44 + 64000);
   });
 
+  it("omits language when the caller does not force one", async () => {
+    const { fetchFn, requests } = fakeFetch(() => Response.json({ text: "hello" }));
+    const stt = createOpenAiCompatibleStt(
+      { provider: "openai-compatible", baseUrl: "http://localhost:8000/v1", model: "whisper" },
+      fetchFn,
+    );
+    await stt.transcribe({ pcm: new Int16Array(1600), sampleRate: 16000, startMs: 0 });
+    const form = requests[0]?.body as FormData;
+    expect(form.get("language")).toBeNull();
+    expect(form.get("response_format")).toBe("verbose_json");
+  });
+
+  it("posts OpenRouter JSON audio, keeps the detected language, and reports cost", async () => {
+    const { fetchFn, requests } = fakeFetch(() =>
+      Response.json({
+        language: "ar",
+        text: "مرحبا",
+        usage: { seconds: 1, cost: 0.00001 },
+      }),
+    );
+    const costs: number[] = [];
+    const stt = createOpenAiCompatibleStt(
+      {
+        provider: "openai-compatible",
+        baseUrl: "https://openrouter.ai/api/v1",
+        model: "openai/whisper-large-v3-turbo",
+        apiKey: "secret",
+      },
+      fetchFn,
+    );
+    const segments = await stt.transcribe(
+      { pcm: new Int16Array(16000), sampleRate: 16000, startMs: 0 },
+      { onUsage: (usage) => costs.push(usage.costUsd ?? 0) },
+    );
+    expect(segments[0]).toMatchObject({ text: "مرحبا", language: "ar", source: "stt" });
+    expect(requests[0]?.headers.get("content-type")).toContain("application/json");
+    expect(requests[0]?.headers.get("authorization")).toBe("Bearer secret");
+    const body = requests[0]?.body as {
+      model: string;
+      language?: string;
+      response_format?: string;
+      input_audio: { format: string; data: string };
+    };
+    expect(body.model).toBe("openai/whisper-large-v3-turbo");
+    expect(body.input_audio.format).toBe("wav");
+    expect(body.input_audio.data.length).toBeGreaterThan(100);
+    expect(body.input_audio.data.startsWith("data:")).toBe(false);
+    expect(body.language).toBeUndefined();
+    expect(body.response_format).toBe("verbose_json");
+    expect(costs).toEqual([0.00001]);
+  });
+
+  it("drops verbose_json when the provider rejects it, then reads the plain transcript", async () => {
+    let calls = 0;
+    const { fetchFn, requests } = fakeFetch(() => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response("response_format verbose_json is not supported", { status: 400 });
+      }
+      return Response.json({ text: "hello there" });
+    });
+    const stt = createOpenAiCompatibleStt(
+      {
+        provider: "openai-compatible",
+        baseUrl: "https://openrouter.ai/api/v1",
+        model: "openai/whisper-large-v3-turbo",
+      },
+      fetchFn,
+    );
+    const segments = await stt.transcribe({
+      pcm: new Int16Array(1600),
+      sampleRate: 16000,
+      startMs: 0,
+    });
+    expect(segments.map((segment) => segment.text)).toEqual(["hello there"]);
+    expect(requests).toHaveLength(2);
+    const second = requests[1]?.body as { response_format?: string } | undefined;
+    expect(second?.response_format).toBeUndefined();
+  });
+
+  it("retries a rate limit once", async () => {
+    let calls = 0;
+    const { fetchFn } = fakeFetch(() => {
+      calls += 1;
+      if (calls === 1) return new Response("slow down", { status: 429 });
+      return Response.json({ text: "retried" });
+    });
+    const stt = createOpenAiCompatibleStt(
+      { provider: "openai-compatible", baseUrl: "http://localhost:8000/v1", model: "whisper" },
+      fetchFn,
+    );
+    const segments = await stt.transcribe({
+      pcm: new Int16Array(1600),
+      sampleRate: 16000,
+      startMs: 0,
+    });
+    expect(calls).toBe(2);
+    expect(segments[0]?.text).toBe("retried");
+  });
+
   it("writes a valid WAV header", () => {
     const wav = pcm16ToWav(new Int16Array([1, -1]), 16000);
     expect(new TextDecoder().decode(wav.slice(0, 4))).toBe("RIFF");

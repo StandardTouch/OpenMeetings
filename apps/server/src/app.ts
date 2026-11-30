@@ -72,6 +72,11 @@ export async function startApp(loaded: LoadedConfig, options: AppOptions = {}): 
     throw new Error("storage.driver postgres is not available yet; use sqlite (ADR 0004)");
   const engines =
     options.engines ?? createEngines(config, options.fetch ? { fetch: options.fetch } : {});
+  if (config.agent.voiceReplies) {
+    logger.warn(
+      "agent.voiceReplies is on, but replies are posted in the meeting chat. Spoken playback into Google Meet is not implemented. `om doctor` is what exercises the TTS engine.",
+    );
+  }
 
   const mcp = await connectMcpServers(config.mcp.servers);
   for (const failure of mcp.failures) logger.warn(failure, "MCP server did not start");

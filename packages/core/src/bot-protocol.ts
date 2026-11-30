@@ -1,3 +1,4 @@
+import { pcm16leFromBytes } from "./pcm";
 import type { CaptureEvent, MeetingRef } from "./types";
 
 /**
@@ -47,9 +48,12 @@ export function toWireEvent(event: CaptureEvent): WireCaptureEvent {
 export function fromWireEvent(event: WireCaptureEvent): CaptureEvent {
   if (event.type !== "audio") return event;
   const bytes = Buffer.from(event.chunk.pcmBase64, "base64");
-  const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
   return {
     type: "audio",
-    chunk: { pcm, sampleRate: event.chunk.sampleRate, startMs: event.chunk.startMs },
+    chunk: {
+      pcm: pcm16leFromBytes(bytes),
+      sampleRate: event.chunk.sampleRate,
+      startMs: event.chunk.startMs,
+    },
   };
 }
