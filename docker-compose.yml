@@ -1,19 +1,73 @@
-    bot:
-      image: ${OM_BOT_IMAGE:-ghcr.io/lcaresia/open-meetings-bot:latest}
-      build:
-        context: .
-        dockerfile: docker/bot.Dockerfile
 
-      restart: unless-stopped
+# Open Meetings - StandardTouch Dokploy Deployment
 
-      depends_on:
-        - server
+name: open-meetings
 
-      shm_size: 1gb
+x-keys: &keys
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  OM_WEBHOOK_URL: ${OM_WEBHOOK_URL:-}
 
-      environment:
-        OM_SERVER_WS: ws://server:4319/bot
-        OM_BOT_TOKEN: ${OM_BOT_TOKEN}
+services:
 
-      volumes:
-        - /opt/openmeetings/auth/storageState.json:/app/auth/storageState.json:ro
+  # Main application: Dashboard, API and AI processing
+  server:
+    image: ${OM_SERVER_IMAGE:-ghcr.io/lcaresia/open-meetings-server:latest}
+    build:
+      context: .
+      dockerfile: docker/server.Dockerfile
+
+    restart: unless-stopped
+
+    environment:
+      <<: *keys
+
+      # Configuration
+      OM_CONFIG: /app/examples/openrouter.yaml
+      OM_HOST: 0.0.0.0
+      OM_PORT: 4319
+      OM_LOG_LEVEL: info
+
+      # Authentication
+      OM_AUTH_TOKEN: ${OM_AUTH_TOKEN}
+      OM_BOT_TOKEN: ${OM_BOT_TOKEN}
+
+      # Separate bot container
+      OM_BOT_SPAWN: "false"
+      OM_BOT_HEADLESS: "true"
+
+      # Database
+      OM_DB_PATH: /data/openmeetings.db
+
+    volumes:
+      - om-data:/data
+
+    expose:
+      - "4319"
+
+  # Google Meet browser automation
+  bot:
+    image: ${OM_BOT_IMAGE:-ghcr.io/lcaresia/open-meetings-bot:latest}
+    build:
+      context: .
+      dockerfile: docker/bot.Dockerfile
+
+    restart: unless-stopped
+
+    depends_on:
+      - server
+
+    shm_size: 1gb
+
+    environment:
+      OM_SERVER_WS: ws://server:4319/bot
+      OM_BOT_TOKEN: ${OM_BOT_TOKEN}
+
+    # Dedicated Google account session
+    volumes:
+      - /opt/openmeetings/auth/storageState.json:/app/auth/storageState.json:ro
+
+volumes:
+  om-data:
