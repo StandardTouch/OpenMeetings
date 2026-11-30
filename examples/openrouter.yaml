@@ -15,20 +15,31 @@ engines:
       model: qwen/qwen3.6-35b-a3b
       apiKey: "${OPENROUTER_API_KEY}"
 
+  # Multilingual speech-to-text
+  # Automatic language detection: English, Arabic, Urdu and others
   stt:
-    provider: none
+    provider: openai-compatible
+    baseUrl: https://openrouter.ai/api/v1
+    model: openai/whisper-large-v3-turbo
+    apiKey: "${OPENROUTER_API_KEY}"
 
+  # Text-to-speech (deferred)
   tts:
     provider: none
 
+  # Multilingual semantic search
   embed:
-    provider: none
+    provider: openai-compatible
+    baseUrl: https://openrouter.ai/api/v1
+    model: qwen/qwen3-embedding-8b
+    apiKey: "${OPENROUTER_API_KEY}"
 
 agent:
   name: StandardTouch Meeting Assistant
   language: en
   proactive: false
   summaryIntervalSec: 45
+  voiceReplies: false
 
 consent:
   announceOnJoin: true
