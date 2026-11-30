@@ -1,0 +1,59 @@
+
+# StandardTouch OpenMeetings configuration
+
+profile: custom
+
+engines:
+  llm:
+    fast:
+      provider: openai-compatible
+      baseUrl: https://openrouter.ai/api/v1
+      model: YOUR_FAST_MODEL_ID
+      apiKey: "${OPENROUTER_API_KEY}"
+
+    smart:
+      provider: openai-compatible
+      baseUrl: https://openrouter.ai/api/v1
+      model: YOUR_SMART_MODEL_ID
+      apiKey: "${OPENROUTER_API_KEY}"
+
+  stt:
+    provider: none
+
+  tts:
+    provider: none
+
+  embed:
+    provider: none
+
+agent:
+  name: StandardTouch Meeting Assistant
+  language: en
+  wakeWords:
+    - open meetings
+    - hey open
+    - hey assistant
+  proactive: false
+  summaryIntervalSec: 45
+  voiceReplies: false
+
+consent:
+  announceOnJoin: true
+  joinMessage: "Hello, I'm the StandardTouch AI meeting assistant. I'm transcribing this meeting. Type 'om sair' if you want me to leave."
+  externalGuests: allow
+  internalDomains: []
+  retentionDays: 90
+
+storage:
+  driver: sqlite
+  path: /data/openmeetings.db
+
+server:
+  host: 0.0.0.0
+  port: 4319
+
+bot:
+  headless: true
+  spawn: false
+  displayName: StandardTouch AI Assistant
+  admissionTimeoutSec: 300
