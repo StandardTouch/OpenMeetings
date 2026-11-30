@@ -1,68 +1,19 @@
+    bot:
+      image: ${OM_BOT_IMAGE:-ghcr.io/lcaresia/open-meetings-bot:latest}
+      build:
+        context: .
+        dockerfile: docker/bot.Dockerfile
 
-# Open Meetings - StandardTouch Dokploy Deployment
+      restart: unless-stopped
 
-name: open-meetings
+      depends_on:
+        - server
 
-x-keys: &keys
-  GROQ_API_KEY: ${GROQ_API_KEY:-}
-  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-  OM_WEBHOOK_URL: ${OM_WEBHOOK_URL:-}
+      shm_size: 1gb
 
-services:
+      environment:
+        OM_SERVER_WS: ws://server:4319/bot
+        OM_BOT_TOKEN: ${OM_BOT_TOKEN}
 
-  # Main application: Dashboard, API and AI processing
-  server:
-    image: ${OM_SERVER_IMAGE:-ghcr.io/lcaresia/open-meetings-server:latest}
-    build:
-      context: .
-      dockerfile: docker/server.Dockerfile
-
-    restart: unless-stopped
-
-    environment:
-      <<: *keys
-
-      OM_CONFIG: /app/examples/openrouter.yaml
-      OM_HOST: 0.0.0.0
-      OM_PORT: 4319
-      OM_LOG_LEVEL: info
-
-      OM_AUTH_TOKEN: ${OM_AUTH_TOKEN}
-      OM_BOT_TOKEN: ${OM_BOT_TOKEN}
-
-      OM_BOT_SPAWN: "false"
-      OM_BOT_HEADLESS: "true"
-
-      OM_DB_PATH: /data/openmeetings.db
-
-    volumes:
-      - om-data:/data
-
-    expose:
-      - "4319"
-
-  # Google Meet browser automation
-  bot:
-    image: ${OM_BOT_IMAGE:-ghcr.io/lcaresia/open-meetings-bot:latest}
-    build:
-      context: .
-      dockerfile: docker/bot.Dockerfile
-
-    restart: unless-stopped
-
-    depends_on:
-      - server
-
-    shm_size: 1gb
-
-    environment:
-      OM_SERVER_WS: ws://server:4319/bot
-      OM_BOT_TOKEN: ${OM_BOT_TOKEN}
-
-    volumes:
-      - /opt/openmeetings/auth/storageState.json:/app/auth/storageState.json:ro
-
-volumes:
-  om-data:
+      volumes:
+        - /opt/openmeetings/auth/storageState.json:/app/auth/storageState.json:ro
