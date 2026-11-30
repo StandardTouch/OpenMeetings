@@ -42,7 +42,7 @@ bot:
   displayName: StandardTouch Meeting Assistant
   storageState: /app/auth/storageState.json
   headless: true
-  captureAudio: false
+  captureAudio: true
   admissionTimeoutSec: 300
   spawn: false
 
