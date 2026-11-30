@@ -1,3 +1,4 @@
+
 /**
  * Every Google Meet selector lives here. Meet changes its DOM often; when the bot breaks, this
  * is the file to fix. Each entry is an ordered list: the first match wins, the rest are
@@ -18,6 +19,7 @@ export const SELECTORS = {
       'input[type="text"][aria-label="Enter your name"]',
       'input[jsname][type="text"]',
     ],
+
     /** pw */
     joinButton: [
       'button:has-text("Ask to join")',
@@ -27,9 +29,18 @@ export const SELECTORS = {
       'button:has-text("Join here too")',
       'button:has-text("Switch here")',
     ],
+
     /** pw: present while the device is on; clicking turns it off. */
-    micOff: ['[aria-label="Turn off microphone"]', '[aria-label^="Turn off microphone"]'],
-    camOff: ['[aria-label="Turn off camera"]', '[aria-label^="Turn off camera"]'],
+    micOff: [
+      '[aria-label="Turn off microphone"]',
+      '[aria-label^="Turn off microphone"]',
+    ],
+
+    camOff: [
+      '[aria-label="Turn off camera"]',
+      '[aria-label^="Turn off camera"]',
+    ],
+
     /** pw: dialogs that can cover the join button. */
     dismiss: [
       'button:has-text("Continue without microphone and camera")',
@@ -45,15 +56,33 @@ export const SELECTORS = {
       "Asking to be let in",
       "You'll join the call when someone lets you in",
       "Waiting for the host to join",
+      "Please wait until a meeting host brings you into the call",
+      "Waiting for someone to let you in",
+      "Someone will let you in soon",
+      "Request sent",
+      "Connecting...",
     ],
-    denied: ["denied your request", "You were denied", "not allowed to join"],
-    noResponse: ["No one responded to your request to join"],
+
+    denied: [
+      "denied your request",
+      "You were denied",
+      "not allowed to join",
+    ],
+
+    noResponse: [
+      "No one responded to your request to join",
+    ],
+
     notFound: [
       "Check your meeting code",
       "Invalid video call name",
       "Your meeting code has expired",
     ],
-    blocked: ["You can't join this video call"],
+
+    blocked: [
+      "You can't join this video call",
+    ],
+
     ended: [
       "You've been removed from the meeting",
       "The call ended because everyone left",
@@ -62,8 +91,17 @@ export const SELECTORS = {
     ],
   },
 
-  /** css: proof of being inside the call. The toolbar also exists in the lobby, so it is not used. */
-  admitted: ["[data-self-name]", "[data-participant-id]"],
+  /**
+   * css: proof of being inside the call.
+   *
+   * IMPORTANT:
+   * Do not treat the presence of a generic participant tile as sufficient proof
+   * of admission. The bot must be inside the actual meeting, not the waiting room.
+   */
+  admitted: [
+    "[data-self-name]",
+    "[data-participant-id]",
+  ],
 
   captions: {
     /** pw */
@@ -71,28 +109,45 @@ export const SELECTORS = {
       'button[aria-label="Turn on captions"]',
       'button[aria-label="Captions and translation"][aria-pressed="false"]',
     ],
+
     /** pw */
     isOn: [
       'button[aria-label="Turn off captions"]',
       'button[aria-label="Captions and translation"][aria-pressed="true"]',
     ],
+
     /** Keyboard shortcut that toggles captions. */
     shortcut: "c",
+
     /** css */
-    region: ['div[role="region"][aria-label*="aption"]', 'div[role="region"][tabindex="0"]'],
+    region: [
+      'div[role="region"][aria-label*="aption"]',
+      'div[role="region"][tabindex="0"]',
+    ],
   },
 
   chat: {
     /** pw */
-    open: ['button[data-panel-id="2"]', 'button[aria-label^="Chat with everyone"]'],
+    open: [
+      'button[data-panel-id="2"]',
+      'button[aria-label^="Chat with everyone"]',
+    ],
+
     /** pw */
-    input: ['textarea[aria-label="Send a message"]', 'textarea[aria-label*="message"]'],
+    input: [
+      'textarea[aria-label="Send a message"]',
+      'textarea[aria-label*="message"]',
+    ],
+
     /** css */
     message: "[data-message-id]",
+
     /** css: inside a message */
     messageText: ['[jsname="dTKtvb"]'],
+
     /** Attribute on the message or an ancestor (a run of messages shares one header). */
     senderAttribute: "data-sender-name",
+
     /** Meet shows your own messages under this label. */
     selfLabels: ["You", "Você"],
   },
@@ -100,15 +155,21 @@ export const SELECTORS = {
   participants: {
     /** css */
     tile: "[data-participant-id]",
+
     /** css: inside a tile */
     name: ["span.notranslate"],
+
     selfAttribute: "data-self-name",
+
     /** Tiles that are not people. */
     ignoreNames: "^Google Participant \\(|spaces/|devices/",
   },
 
   /** pw */
-  leave: ['button[aria-label="Leave call"]', 'button[aria-label*="Leave"]'],
+  leave: [
+    'button[aria-label="Leave call"]',
+    'button[aria-label*="Leave"]',
+  ],
 } as const;
 
 export type MeetSelectors = typeof SELECTORS;
